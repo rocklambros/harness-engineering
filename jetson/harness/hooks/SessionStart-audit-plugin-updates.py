@@ -55,6 +55,8 @@ Usage:
         SessionStart-audit-plugin-updates.py
     Manual check, full hashing, exit 1 when anything is flagged:
         SessionStart-audit-plugin-updates.py --check
+    Every changed file of one enabled plugin, untruncated, exit 1 if any:
+        SessionStart-audit-plugin-updates.py --list <plugin-id>
     Record a reviewed baseline:
         SessionStart-audit-plugin-updates.py --acknowledge <plugin-id> --note "<review>"
         SessionStart-audit-plugin-updates.py --acknowledge-enabled --note "<review>"
@@ -67,10 +69,12 @@ Verify (no plugins enabled, silent, exit 0):
 
 Verify (change flagged): under a temp HOME holding a fake installed plugin,
     run --acknowledge, edit one plugin file, then run --check. Expect exit 1
-    and the edited file listed with an M prefix.
+    and the edited file listed with an M prefix. chmod +x on an unchanged
+    file lists it with an X prefix instead.
 
 Owner: harness-engineering (post-launch revision, September 13, 2026)
-Version: 1.0.0
+Version: 1.1.0 (November 30, 2026: --list mode, X prefix for mode-only
+    changes, semgrep directory-scan guidance in the review footer)
 """
 
 from __future__ import annotations
@@ -311,6 +315,19 @@ def check(cwd: Path, budget_seconds: float | None) -> list[dict]:
                 for r in common
                 if current[r] is not None and current[r] != baseline[r]
             )
+            # A manifest digest carries a ":x" suffix for executable files.
+            # A flip of that bit alone is a real change, since it decides what
+            # a hook command can run, but it needs a different label: the
+            # 2026-11-30 review chased four "modified" hooks whose bytes were
+            # identical because a hand-rolled diff compared bare digests.
+            mode_only = [
+                r
+                for r in modified
+                if not str(current[r]).startswith("symlink:")
+                and str(current[r]).removesuffix(":x")
+                == str(baseline[r]).removesuffix(":x")
+            ]
+            modified = [r for r in modified if r not in set(mode_only)]
             unverified = sorted(r for r in common if current[r] is None)
             # Only a link's target path is recorded, never the target's
             # content, so a link change can redirect what runs while every
@@ -320,7 +337,7 @@ def check(cwd: Path, budget_seconds: float | None) -> list[dict]:
                 for r in added + removed + modified
                 if str(current.get(r) or baseline.get(r)).startswith("symlink:")
             )
-            if added or removed or modified or unverified:
+            if added or removed or modified or mode_only or unverified:
                 findings.append(
                     {
                         **finding,
@@ -328,6 +345,7 @@ def check(cwd: Path, budget_seconds: float | None) -> list[dict]:
                         "added": added,
                         "removed": removed,
                         "modified": modified,
+                        "mode_only": mode_only,
                         "unverified": unverified,
                         "links": links,
                     }
@@ -337,7 +355,8 @@ def check(cwd: Path, budget_seconds: float | None) -> list[dict]:
     return findings
 
 
-def format_findings(findings: list[dict]) -> str:
+def format_findings(findings: list[dict], limit: int | None = LIST_LIMIT) -> str:
+    """Render findings. limit=None lists every file, for --list."""
     hook = Path(__file__).resolve()
     lines = [
         "PLUGIN CODE CHANGED. Enabled plugins differ from their reviewed baseline "
@@ -360,24 +379,37 @@ def format_findings(findings: list[dict]) -> str:
             )
             continue
         buckets: dict[str, list[str]] = {"code": [], "instructions": [], "other": []}
-        for prefix, key in (("M", "modified"), ("A", "added"), ("D", "removed")):
-            for rel in f[key]:
+        for prefix, key in (
+            ("M", "modified"),
+            ("X", "mode_only"),
+            ("A", "added"),
+            ("D", "removed"),
+        ):
+            for rel in f.get(key, []):
                 bucket = "code" if rel in f["links"] else classify(rel)
                 buckets[bucket].append(f"{prefix} {rel}")
-        for label, key in (
-            ("code and config", "code"),
-            ("instructions", "instructions"),
-        ):
-            items = buckets[key]
-            if items:
-                more = (
-                    f", +{len(items) - LIST_LIMIT} more"
-                    if len(items) > LIST_LIMIT
-                    else ""
-                )
-                lines.append(f"    {label}: {', '.join(items[:LIST_LIMIT])}{more}")
-        if buckets["other"]:
-            lines.append(f"    other: {len(buckets['other'])} file(s) changed")
+        if limit is None:
+            for label, key in (
+                ("code and config", "code"),
+                ("instructions", "instructions"),
+                ("other", "other"),
+            ):
+                if buckets[key]:
+                    lines.append(f"    {label} ({len(buckets[key])}):")
+                    lines += [f"      {item}" for item in buckets[key]]
+        else:
+            for label, key in (
+                ("code and config", "code"),
+                ("instructions", "instructions"),
+            ):
+                items = buckets[key]
+                if items:
+                    more = (
+                        f", +{len(items) - limit} more" if len(items) > limit else ""
+                    )
+                    lines.append(f"    {label}: {', '.join(items[:limit])}{more}")
+            if buckets["other"]:
+                lines.append(f"    other: {len(buckets['other'])} file(s) changed")
         if f["unverified"]:
             lines.append(
                 f"    unverified: {len(f['unverified'])} file(s) changed on disk "
@@ -385,8 +417,18 @@ def format_findings(findings: list[dict]) -> str:
                 "--check for a full comparison."
             )
         lines.append(f"    path: {f['path']}")
+    # A reviewer who rebuilds the change list by hand gets the ":x" suffix
+    # wrong, so point at the tool's own untruncated list. Semgrep honors
+    # .gitignore for directory targets, and ~/.claude is a git checkout on
+    # this machine, so a plugin directory scan without --no-git-ignore covers
+    # zero files and still prints "0 findings" (found 2026-11-30).
     lines += [
         "",
+        "M content changed, X executable bit only, A added, D removed.",
+        "Full untruncated list for one plugin:",
+        f"  python3 {hook} --list <plugin-id>",
+        "SAST a plugin directory with semgrep --no-git-ignore, and confirm the",
+        '"Ran N rules on M files" line shows M above zero.',
         "Review the listed files, then record the new baseline:",
         f'  python3 {hook} --acknowledge <plugin-id> --note "<what you reviewed>"',
     ]
@@ -488,6 +530,11 @@ def cli_main(argv: list[str]) -> int:
     mode.add_argument(
         "--check", action="store_true", help="full comparison, exit 1 on findings"
     )
+    mode.add_argument(
+        "--list",
+        metavar="PLUGIN_ID",
+        help="every changed file of one enabled plugin, exit 1 if any",
+    )
     mode.add_argument("--acknowledge", nargs="+", metavar="PLUGIN_ID")
     mode.add_argument("--acknowledge-enabled", action="store_true")
     parser.add_argument("--note", help="what was reviewed, required to acknowledge")
@@ -503,6 +550,18 @@ def cli_main(argv: list[str]) -> int:
             print(format_findings(findings))
             return 1
         print("plugin audit: all enabled plugins match their reviewed baseline")
+        return 0
+    if args.list:
+        # check() walks enabled plugins only, so a disabled or misspelled id
+        # must not read as "matches baseline".
+        if args.list not in enabled_plugins(cwd):
+            print(f"ERROR: {args.list} is not an enabled plugin", file=sys.stderr)
+            return 2
+        findings = [f for f in check(cwd, None) if f["id"] == args.list]
+        if findings:
+            print(format_findings(findings, limit=None))
+            return 1
+        print(f"plugin audit: {args.list} matches its reviewed baseline")
         return 0
     if not (args.note and args.note.strip()):
         parser.error("--note is required when recording a baseline")
