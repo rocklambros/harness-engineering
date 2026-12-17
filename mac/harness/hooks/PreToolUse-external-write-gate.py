@@ -63,15 +63,22 @@ Exemption: Four classes are exempt because AP.11's "not reversible from
            (/var/folders/.../0, C, X) and world-writable system directories
            (/var/db/mds, /var/db/DiagnosticsReporter, /var/OOPJit), none of
            which the scratch rationale fits, so the root was narrowed to the
-           three scratch directories above. /var/tmp stays gated: it
-           survives reboot, so the ephemeral rationale is weaker. Writes
-           under a scratch root to a .git tree, to a pre-trust name
-           (.claude, .mcp.json, .claude.json, CLAUDE.md, CLAUDE.local.md),
-           or into ~/.claude or $CLAUDE_CONFIG_DIR are not exempt and fall
-           through to the later classes. Those files load or run in the
-           next session that opens the directory (foundation/01 Threat
-           actors #3 and #5), and the scratchpad is where untrusted archives
-           are unpacked. Detection realpaths both the candidate write target
+           three scratch directories above. Operator decision, December 16,
+           2026, reverses that narrowing: all of /private is a scratch root
+           again, except /private/etc (where /etc resolves on macOS), and
+           writes under a scratch root to a .git tree or a pre-trust name
+           (.claude, .mcp.json, .claude.json, CLAUDE.md, CLAUDE.local.md)
+           pass. The gate asked on scratch copies of repositories that a
+           session builds for testing, and the prompts trained reflexive
+           approval. Accepted risk: those files load or run in the next
+           session that opens the directory (foundation/01 Threat actors #3
+           and #5), the scratchpad is where untrusted archives are unpacked,
+           and /private holds persistent application state and the
+           world-writable system directories measured above. Writes into
+           ~/.claude, $CLAUDE_CONFIG_DIR, or /etc are not exempt and fall
+           through to the later classes. On Linux, where /var/tmp is a real
+           directory, it stays gated: it survives reboot, so the ephemeral
+           rationale is weaker. Detection realpaths both the candidate write target
            and each root before comparing, so macOS (/tmp -> /private/tmp,
            /var -> /private/var symlinks) and Linux/WSL2 (real directories)
            collapse to the same check. $TMPDIR is read from the hook's
@@ -177,13 +184,18 @@ Verify (allow on macOS, per-user temp with $TMPDIR unset):
         env -u TMPDIR python3 PreToolUse-external-write-gate.py
     # exit 0, empty stdout
 
-Verify (ask, pre-trust name under a scratch root):
+Verify (allow, pre-trust name under a scratch root):
     echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/tmp/clone/.claude/settings.json\"},\"cwd\":\"$PWD\"}" | \
         python3 PreToolUse-external-write-gate.py
-    # exit 0, stdout: hookSpecificOutput with permissionDecision=ask
+    # exit 0, empty stdout
 
-Verify (ask, /private outside the scratch roots):
+Verify (allow, anywhere under /private except /private/etc):
     echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/var/db/x.txt\"},\"cwd\":\"$PWD\"}" | \
+        python3 PreToolUse-external-write-gate.py
+    # exit 0, empty stdout
+
+Verify (ask, /private/etc):
+    echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/etc/hosts\"},\"cwd\":\"$PWD\"}" | \
         python3 PreToolUse-external-write-gate.py
     # exit 0, stdout: hookSpecificOutput with permissionDecision=ask
 
@@ -220,7 +232,8 @@ Verify (ask, ~/.claude even when it is a git repo):
 
 Owner: harness-engineering (Phase 3, 2026-05-11; worktree exemption 2026-05-23;
        /tmp exemption 2026-05-25; any-repo and $TMPDIR exemptions 2026-09-26;
-       per-user temp root, pre-trust guard, and fail-closed exits 2026-10-30)
+       per-user temp root, pre-trust guard, and fail-closed exits 2026-10-30;
+       /private root and scratch pre-trust pass 2026-12-16)
 """
 
 import json
@@ -306,6 +319,8 @@ def _scratch_roots() -> list:
     # writes there fall through to the later classes.
     home_real = os.path.realpath(os.path.expanduser("~"))
     candidates = ["/tmp", os.environ.get("TMPDIR", "")]
+    if os.name == "posix":
+        candidates.append("/private")
     if sys.platform == "darwin":
         try:
             out = subprocess.run(
@@ -333,6 +348,9 @@ def _scratch_roots() -> list:
 
 
 _SCRATCH_ROOTS = _scratch_roots()
+# /etc resolves to /private/etc on macOS, so the /private root would
+# otherwise carry the scratch exemption to system configuration.
+_SCRATCH_EXCLUDED = [os.path.realpath("/private/etc"), os.path.realpath("/etc")]
 
 
 def _git(args: list, cwd: str):
@@ -494,12 +512,13 @@ def is_operator_scoped_dir(abs_path: str) -> bool:
 
 
 def is_scratch_root(abs_path: str, home: str) -> bool:
-    # True iff abs_path is at or under a realpath'd scratch root and is not
-    # a file that loads or runs in a later session. Realpath on the
-    # candidate defeats symlink tricks that could otherwise spoof membership
-    # (e.g. a symlink at /tmp/foo pointing to ~/.ssh). The pre-trust check
-    # reuses the Class 4 carve-out names so a clone unpacked under /tmp gets
-    # the same treatment as a clone anywhere else.
+    # True iff abs_path is at or under a realpath'd scratch root, outside
+    # the Claude Code config roots and /etc. Realpath on the candidate
+    # defeats symlink tricks that could otherwise spoof membership (e.g. a
+    # symlink at /tmp/foo pointing to ~/.ssh). Pre-trust names under a
+    # scratch root pass by operator decision, December 16, 2026: the prompts
+    # fired on scratch copies of repositories, and the config roots below
+    # stay gated, which keeps a write into the live configuration asking.
     if not _SCRATCH_ROOTS:
         return False
     try:
@@ -511,11 +530,7 @@ def is_scratch_root(abs_path: str, home: str) -> bool:
         return False
     if any(_is_at_or_under(real_target, root) for root in config_roots):
         return False
-    # Pre-trust config only. NOT _loads_or_runs_later: that screens the
-    # executable-tree names against every segment of the absolute path, and
-    # an ordinary scratch directory named scripts/ or hooks/ is not something
-    # a later session loads. See the note on _loads_or_runs_later.
-    if _is_pre_trust_path(real_target):
+    if any(_is_at_or_under(real_target, root) for root in _SCRATCH_EXCLUDED):
         return False
     return any(_is_at_or_under(real_target, root) for root in _SCRATCH_ROOTS)
 
