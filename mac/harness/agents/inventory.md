@@ -1,7 +1,7 @@
 ---
 name: inventory
-description: Read-only discovery subagent that scans the user's machine for Claude Code configuration, plugins, MCP servers, security tools, and pre-existing harness fragments. Codifies the Phase 1 role for future re-runs. Returns structured markdown report; main session synthesizes findings into INVENTORY.md. Same-family Opus subagent for cache lineage per QC.4a.
-model: claude-opus-4-7
+description: Read-only discovery subagent that scans the user's machine for Claude Code configuration, plugins, MCP servers, security tools, and pre-existing harness fragments. Codifies the Phase 1 role for future re-runs. Returns structured markdown report; main session synthesizes findings into INVENTORY.md. Inherits the parent model so it can share the parent cache per QC.4a.
+model: inherit
 effort: xhigh
 tools:
   - Bash
@@ -69,7 +69,7 @@ The total report fits in roughly 600-800 lines of markdown. Beyond that, you are
 
 The main session spawns you for Phase 1, or for any post-launch revision that needs a fresh scan (e.g., after a macOS major version change, after a Claude Code minor bump, or when the user reports unexpected harness behavior that may trace to a config drift).
 
-Cache lineage: you are an Opus 4.7 subagent under an Opus 4.7 parent. Same-family cache sharing per QC.4a. Phase 1 ran in 154700 tokens / 52 tool uses / 7 minutes wall time on the validated Mac build; the same-family share against the parent's cache made the budget tractable.
+Cache lineage: you inherit the parent model, because a prompt cache is shared only between runs of the same model (QC.4a).
 
 ## Verification criteria the parent uses
 

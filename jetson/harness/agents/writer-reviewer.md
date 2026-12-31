@@ -30,7 +30,7 @@ The Reviewer is the subagent defined in `reviewer.md`. It reads every changed fi
 
 ## Cache lineage
 
-Writer and Reviewer are both Opus 4.7, same family, so they share cache per QC.4a. The Reviewer reads a Phase-5-sized batch, which is where same-family cache economy pays for the Opus cost over a Haiku reviewer. Cross-family review would lose the cache and is not used here.
+Writer and Reviewer both inherit the parent model, because a prompt cache is shared only between runs of the same model (QC.4a). The Reviewer reads a Phase-5-sized batch, which is where that sharing pays off. A reviewer on a different model would lose the cache and is not used here.
 
 ## Termination and honesty
 
