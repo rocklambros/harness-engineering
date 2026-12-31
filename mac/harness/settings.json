@@ -243,11 +243,11 @@
   },
   "model": {
     "_documentation": [
-      "Phase 0 decisions. Same-family parent/subagent share cache per QC.4a.",
+      "Parent and subagent share a cache only when they run the same model, per QC.4a.",
       "Per-Task overrides to Sonnet or Haiku happen explicitly at invocation."
     ],
-    "default": "claude-opus-4-7",
-    "subagentDefault": "claude-opus-4-7"
+    "default": "claude-opus-5-6",
+    "subagentDefault": "claude-opus-5-6"
   },
   "sandbox": {
     "_documentation": [
