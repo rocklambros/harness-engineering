@@ -18,7 +18,7 @@ This skill activates when:
 
 ## The audit (six checks)
 
-Each check is binary: pass or fail. Any fail blocks adoption. Document each result in `phase-outputs/PHASE-4-NOTES.md` (during build phases) or in the commit message that registers the server (post-launch).
+Each check is binary: pass or fail. Any fail blocks adoption unless a named mitigation for that check lands in the same commit (see "When the audit fails"). Document each result in `phase-outputs/PHASE-4-NOTES.md` (during build phases) or in the commit message that registers the server (post-launch).
 
 ### 1. License
 
@@ -52,11 +52,11 @@ The server's allowlisted tool set is the minimum the harness needs, not the wild
 
 ## When the audit fails
 
-A failed check blocks adoption. The audit produces one of three decisions:
+A failed check blocks adoption until it is mitigated. The audit produces one of three decisions:
 
 - **Adopt**: all checks pass. Add to `mcpServers` with the pinned invocation, the env-var indirection, the tool subset.
-- **Adopt-with-constraints**: most checks pass, specific risks are mitigated by hook rules or deny patterns added in the same commit. The constraints are explicit, not aspirational.
-- **Reject**: one or more checks fail, no mitigation lands. The server stays out. Rejection is logged so the next audit does not re-evaluate without new information.
+- **Adopt-with-constraints**: every failed check has its own mitigation, a hook rule or deny pattern added in the same commit. The constraints are explicit, not aspirational.
+- **Reject**: at least one failed check has no mitigation. The server stays out. Rejection is logged so the next audit does not re-evaluate without new information.
 
 ## Related artifacts
 

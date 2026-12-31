@@ -1,7 +1,7 @@
 ---
 name: reviewer
-description: Phase 5 Writer/Reviewer pattern subagent. Audits Phase 5 outputs against the Quality Contract, the threat model, and the architectural principles. Returns findings with severity and evidence, not approval theater. Same-family Opus subagent for cache lineage per QC.4a.
-model: claude-opus-4-7
+description: Phase 5 Writer/Reviewer pattern subagent. Audits Phase 5 outputs against the Quality Contract, the threat model, and the architectural principles. Returns findings with severity and evidence, not approval theater. Inherits the parent model so it can share the parent cache per QC.4a.
+model: inherit
 effort: xhigh
 tools:
   - Read
@@ -31,7 +31,7 @@ The Quality Contract (`foundation/00-quality-contract.md`) names five properties
 
 **QC.3 Comments**: Comments explain the *why*, not the *what*. Each consequential decision in a hook script, deny rule, or skill carries a rationale comment. Obvious lines are not over-commented.
 
-**QC.4a Cache (API/SDK)**: Direct API/SDK code uses explicit `"ttl": "1h"` on cache_control where reuse is expected. Same-family subagent model selection preserves cache lineage.
+**QC.4a Cache (API/SDK)**: Direct API/SDK code uses explicit `"ttl": "1h"` on cache_control where reuse is expected. Subagents that inherit the parent model can share its cache.
 
 **QC.4b Cache (Claude Code)**: The CLAUDE.md hierarchy across project root, `mac/harness/CLAUDE.md`, any nested CLAUDE.md, and the widened `~/.claude/CLAUDE.md` chain stays under 400 lines total (target 250). `<system-reminder>` blocks carry dynamic content. No timestamps in the cached prefix.
 
@@ -64,7 +64,7 @@ You are not the threat model author. The threat model is fixed input; you check 
 
 The main session (Writer) spawns you at the end of Phase 5, after all Phase 5 artifacts land but before the Phase 5 commit. You read every changed file and produce the finding list. The main session resolves BLOCKER and HIGH findings before committing.
 
-Cache lineage: you are an Opus 4.7 subagent under an Opus 4.7 parent. Same-family cache sharing per QC.4a. The cache-economy gain on a Phase-5-sized batch of artifacts justifies the per-invocation Opus cost over a Haiku alternative.
+Cache lineage: you inherit the parent model, because a prompt cache is shared only between runs of the same model (QC.4a).
 
 ## Verification criteria the parent uses
 
