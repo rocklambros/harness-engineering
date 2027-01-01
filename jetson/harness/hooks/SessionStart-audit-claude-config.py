@@ -2,8 +2,9 @@
 """
 Hook: SessionStart-audit-claude-config
 Event: SessionStart
-Purpose: Block sessions that load an unaudited .claude/settings.json,
-         .claude/settings.local.json, or .mcp.json from the working directory.
+Purpose: Flag sessions that load an unaudited .claude/settings.json,
+         .claude/settings.local.json, .mcp.json, .codex/config.toml, or
+         .codex/hooks.json from the working directory.
 
 Threat: foundation/01-threat-model.md Threat actors #3 (pre-trust initialization,
         CVE-2025-59536 / CVE-2026-21852 class). Code in .claude/settings.json
@@ -13,8 +14,8 @@ Threat: foundation/01-threat-model.md Threat actors #3 (pre-trust initialization
 Decision: Phase 2 Q2b elected T3 hook. Phase 2 Q5 elected every-clone hash-gated
           cadence: every change to a candidate file requires re-audit. The
           audited-hash registry lives at ~/.claude/audited-hashes.json. The
-          hook does not auto-acknowledge; an unaudited file blocks the session
-          with stderr + additionalContext until Rock adds the hash manually.
+          hook does not auto-acknowledge; an unaudited file is flagged at every
+          session start until Rock adds the hash manually.
 
 Registry format:
     {
@@ -39,11 +40,11 @@ Verify (no candidates, exit 0):
         python3 SessionStart-audit-claude-config.py
     # exit 0, empty stdout
 
-Verify (unaudited candidate, exit 2):
+Verify (unaudited candidate, flagged):
     mkdir -p /tmp/unaudited/.claude && echo '{"a":1}' > /tmp/unaudited/.claude/settings.json
     echo '{"cwd":"/tmp/unaudited","session_id":"test"}' | \
         python3 SessionStart-audit-claude-config.py
-    # exit 2, stderr with audit instructions, stdout with additionalContext
+    # exit 0, stdout JSON with systemMessage and additionalContext
 
 Owner: harness-engineering (Phase 3, 2026-05-11)
 """
@@ -58,6 +59,13 @@ CANDIDATE_RELPATHS = [
     Path(".claude") / "settings.json",
     Path(".claude") / "settings.local.json",
     Path(".mcp.json"),
+]
+# A cloned repository can carry Codex config and hooks too. In the home
+# directory these are the operator's own files and change daily, so they are
+# not candidates there.
+CODEX_RELPATHS = [
+    Path(".codex") / "config.toml",
+    Path(".codex") / "hooks.json",
 ]
 
 
@@ -87,7 +95,10 @@ def main() -> int:
         return 0
     cwd = Path(data.get("cwd") or os.getcwd())
     candidates = []
-    for relpath in CANDIDATE_RELPATHS:
+    relpaths = list(CANDIDATE_RELPATHS)
+    if cwd.resolve() != Path.home().resolve():
+        relpaths += CODEX_RELPATHS
+    for relpath in relpaths:
         p = cwd / relpath
         if p.is_file():
             candidates.append(p)
@@ -105,7 +116,7 @@ def main() -> int:
     if not unaudited:
         return 0
     lines = [
-        "AUDIT REQUIRED. The following .claude/ config files in the working "
+        "AUDIT REQUIRED. The following agent config files in the working "
         "directory have not been audited (pre-trust initialization defense; "
         "foundation/01 Threat actors #3, Phase 2 Q5 every-clone cadence):",
         "",
@@ -120,19 +131,19 @@ def main() -> int:
         f"in the hook header."
     )
     msg = "\n".join(lines)
+    # Exit 0 with JSON, the one form both Claude Code and Codex deliver.
+    # systemMessage reaches the operator and additionalContext the model. No
+    # exit code blocks a session start, and Codex treats exit 2 here as a
+    # failed hook, so the earlier exit 2 could lose the warning.
     out = {
+        "systemMessage": msg,
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
             "additionalContext": msg,
-        }
+        },
     }
     print(json.dumps(out))
-    # SessionStart blocking semantics depend on Claude Code version. Exit code 2
-    # is the conventional non-zero block-with-stderr signal. The additionalContext
-    # is the durable defense: visible to the model on session start regardless
-    # of how the exit code is handled by the runtime.
-    print(msg, file=sys.stderr)
-    return 2
+    return 0
 
 
 if __name__ == "__main__":

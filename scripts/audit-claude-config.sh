@@ -4,7 +4,8 @@
 # Audit helper for the SessionStart-audit-claude-config.py hook.
 #
 # Walks the current working directory for `.claude/settings.json`,
-# `.claude/settings.local.json`, and `.mcp.json`. Computes sha256 of each.
+# `.claude/settings.local.json`, `.mcp.json`, `.codex/config.toml`, and
+# `.codex/hooks.json`. Computes sha256 of each.
 # For each file whose hash is not already in the audited-hashes registry,
 # prompts for an audit note and appends a registry entry.
 #
@@ -39,7 +40,7 @@
 set -euo pipefail
 
 REGISTRY="$HOME/.claude/audited-hashes.json"
-CANDIDATES=(".claude/settings.json" ".claude/settings.local.json" ".mcp.json")
+CANDIDATES=(".claude/settings.json" ".claude/settings.local.json" ".mcp.json" ".codex/config.toml" ".codex/hooks.json")
 AUTO_NOTE=""
 AUDITOR="${USER:-unknown}"
 DRY_RUN=0
