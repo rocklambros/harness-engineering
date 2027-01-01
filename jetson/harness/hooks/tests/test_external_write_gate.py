@@ -110,22 +110,27 @@ CASES = [
     ("/tmp/s/scratchpad/workflows/f.yml", ALLOW, {}, None),
     ("/tmp/s/.github/workflows/ci.yml", ALLOW, {}, None),
     ("/private/tmp/s/attack/scripts/x.py", ALLOW, {}, "darwin"),
-    # pre-trust names and the config root under a scratch root stay gated
-    ("/tmp/clone/.claude/settings.json", ASK, {}, None),
-    ("/tmp/clone/.mcp.json", ASK, {}, None),
-    ("/tmp/clone/CLAUDE.md", ASK, {}, None),
-    ("/tmp/clone/claude.local.md", ASK, {}, None),
-    ("/tmp/clone/.git/hooks/pre-commit", ASK, {}, None),
+    # pre-trust names and executable trees under a scratch root pass
+    # (operator decision, December 16, 2026), the config root still asks
+    ("/tmp/clone/.claude/settings.json", ALLOW, {}, None),
+    ("/tmp/clone/.mcp.json", ALLOW, {}, None),
+    ("/tmp/clone/CLAUDE.md", ALLOW, {}, None),
+    ("/tmp/clone/claude.local.md", ALLOW, {}, None),
+    ("/tmp/clone/.git/hooks/pre-commit", ALLOW, {}, None),
+    ("/tmp/clone/scripts/run.py", ALLOW, {}, None),
     ("/tmp/cfg/hooks/x.py", ASK, {"CLAUDE_CONFIG_DIR": "/tmp/cfg"}, None),
-    # /private outside the scratch roots, /var/tmp, and /etc stay gated
-    ("/private/var/db/x.txt", ASK, {}, None),
-    ("/private/var/log/x.txt", ASK, {}, None),
-    ("/private/var/folders/zz/abc/0/com.example/x.txt", ASK, {}, None),
-    ("/private/var/folders/zz/abc/C/x.txt", ASK, {}, None),
-    ("/private/x.txt", ASK, {}, None),
-    ("/var/tmp/x.txt", ASK, {}, None),
-    ("/private/var/tmp/x.txt", ASK, {}, None),
+    # all of /private is a scratch root except /private/etc, which /etc
+    # resolves to on macOS
+    ("/private/var/db/x.txt", ALLOW, {}, None),
+    ("/private/var/log/x.txt", ALLOW, {}, None),
+    ("/private/var/folders/zz/abc/0/com.example/x.txt", ALLOW, {}, None),
+    ("/private/var/folders/zz/abc/C/x.txt", ALLOW, {}, None),
+    ("/private/x.txt", ALLOW, {}, None),
+    ("/private/var/tmp/x.txt", ALLOW, {}, None),
+    ("/var/tmp/x.txt", ALLOW, {}, "darwin"),
+    ("/var/tmp/x.txt", ASK, {}, "linux"),
     ("/private/etc/hosts", ASK, {}, None),
+    ("/private/etc/sudoers.d/x", ASK, {}, None),
     ("/etc/hosts", ASK, {}, None),
     # unrelated locations and the user-level config
     (f"{HOME}/Documents/foo.txt", ASK, {}, None),
