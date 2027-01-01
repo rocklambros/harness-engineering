@@ -121,6 +121,14 @@ Open: the launcher's managed path and root-ownership rule have no Windows equiva
 ---
 
 
+## December 16, 2026: The write gate stops asking on scratch copies
+
+The external-write gate asked on `.git`, `.claude`, and `CLAUDE.md` paths inside scratch copies of repositories, and on `/private` paths outside the three scratch directories. The prompts fired many times a session on test scaffolding and trained reflexive approval. All of `/private` except `/private/etc` is now a scratch root, and pre-trust names and `.git` trees pass under any scratch root. Writes into `~/.claude`, `$CLAUDE_CONFIG_DIR`, and `/etc` still ask, as does `/var/tmp` on Linux.
+
+This reverses the October 30, 2026 narrowing that followed the premortem. The accepted cost: a payload unpacked under `/tmp` can write a `.claude` or `CLAUDE.md` that loads in a session opened there, and `/private` covers persistent application state and world-writable system directories. The change reached `main` on January 1, 2027. The macOS-only cases have not been run since the rebase.
+
+---
+
 ## Template for future entries
 
 ```
