@@ -3,7 +3,7 @@
 #
 # Commit-time hardening hook. Runs after every Write, Edit, or MultiEdit by
 # Claude Code against the file that was modified. Returns structured Semgrep
-# findings on stdout so the model can see them and fix in the same session.
+# findings on stderr so the model can see them and fix in the same session.
 #
 # This implements the methodology described in:
 #   Liu, H., Einstein, L., Yang, J., et al. (2026). SecureForge: Finding and
@@ -176,6 +176,7 @@ fi
 
 log "FINDINGS count=${FINDINGS_COUNT} file=${FILE_PATH}"
 
+{
 cat <<EOF
 Semgrep findings in ${FILE_PATH} (${FINDINGS_COUNT} total, showing first ${MAX_FINDINGS_REPORTED}):
 
@@ -197,5 +198,10 @@ re-run and report whether the issues are resolved.
 Do not suppress findings with comments unless the suppression has a stated
 justification that ties to a Quality Contract decision.
 EOF
+} >&2
 
-exit 0
+# Exit 2 with the findings on stderr. On PostToolUse the write has already
+# landed, so this blocks nothing: it is the one plain-text channel that reaches
+# the model. Until December 31, 2026 this hook printed findings to stdout and
+# exited 0, which Claude Code and Codex both discard.
+exit 2

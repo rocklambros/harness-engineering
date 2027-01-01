@@ -51,17 +51,23 @@ UNPINNED_PATTERNS = [
     (re.compile(r"\bnpm\s+install\s+\S+@latest"), "npm install ...@latest"),
 ]
 
-# `npx -y <pkg>` is unpinned unless <pkg> carries an @<version> suffix.
-NPX_UNPINNED = re.compile(r"\bnpx\s+-y\s+(?:--?\S+\s+)*(\S+)")
+# `npx -y <pkg>` (or --yes) is unpinned unless <pkg> carries an @<version> suffix.
+NPX_UNPINNED = re.compile(r"\bnpx\s+(?:-y|--yes)\s+(?:--?\S+\s+)*(\S+)")
 
 # `uvx --from git+<url>` is unpinned unless the URL carries an @<ref> after the
 # git+ scheme prefix.
 UVX_GIT_URL = re.compile(r"\buvx\s+--from\s+(git\+\S+)")
 
-# curl/wget piped to a shell (sh, bash, zsh). Match either ordering: pipe at the
-# end or pipe inside a one-liner with redirection.
+# curl/wget output run by a shell: piped, directly or through other filters, or
+# handed over by $(...), backticks, or <(...). Quoted text is consumed whole so
+# an & inside a quoted URL does not end the match.
 PIPE_SHELL_PATTERN = re.compile(
-    r"\b(?:curl|wget)\b[^|;&]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|/bin/sh|/bin/bash)\b"
+    r"""\b(?:curl|wget)\b(?:"[^"]*"|'[^']*'|[^;&"'])*\|\s*"""
+    r"""(?:sudo\s+)?(?:/\S*/)?(?:env\s+)?(?:sh|bash|zsh)\b"""
+)
+SUBST_SHELL_PATTERN = re.compile(
+    r"""\b(?:(?:sh|bash|zsh)\s+(?:-\w+\s+)*|eval\s+|source\s+)"""
+    r"""["']?(?:\$\(|`|<\()\s*(?:curl|wget)\b"""
 )
 
 # pip install heuristic.
@@ -105,7 +111,7 @@ def find_violation(cmd: str):
     for pat, label in UNPINNED_PATTERNS:
         if pat.search(cmd):
             return label
-    if PIPE_SHELL_PATTERN.search(cmd):
+    if PIPE_SHELL_PATTERN.search(cmd) or SUBST_SHELL_PATTERN.search(cmd):
         return "network content piped directly into a shell"
     if is_unpinned_npx(cmd):
         return "npx -y with unpinned package (no @<version>)"
