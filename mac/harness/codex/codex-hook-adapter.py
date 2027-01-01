@@ -2,7 +2,7 @@
 """
 codex-hook-adapter: run a harness hook, written for Claude Code, under Codex.
 
-Version 1.0.0, owner Rock Lambros. December 31, 2026.
+Version 1.1.0, owner Rock Lambros. January 1, 2027.
 
 Usage, as a Codex hook command:
     codex-hook-adapter.py <path to the harness hook>
@@ -16,16 +16,17 @@ Why it exists. Two differences made registered hooks do nothing in Codex
      file_path, so they skip it.
 
 What it does:
-  - apply_patch: runs the hook once per added or updated file, as a Write or
-    Edit payload with an absolute file_path and the added lines as content.
+  - apply_patch: runs the hook once per file, as a Write or Edit payload with
+    an absolute file_path and the added lines as content. A deletion, and the
+    old path of a move, arrive as an Edit with no new text, so a hook that
+    protects a path sees every path the patch touches.
   - Anything else: passes the payload through unchanged.
   - "ask" and "deny" both become exit 2 with the reason on stderr, which
     blocks the call before the tool runs and is feedback after it. Codex has
     no prompt to offer here, so an ask has to fail closed.
   - "allow" and silence become a silent exit 0.
 
-Any failure to read the payload or run the hook exits 2. Deleted files are
-skipped, because no adapted hook judges a deletion.
+Any failure to read the payload or run the hook exits 2.
 """
 
 import json
@@ -49,6 +50,7 @@ def patch_files(patch: str) -> list:
         if section:
             files.append([section.group(1), section.group(2), []])
         elif move and files:
+            files.insert(-1, ["Delete", files[-1][1], []])
             files[-1][1] = move.group(1)
         elif line.startswith("+") and files:
             files[-1][2].append(line[1:])
@@ -65,8 +67,6 @@ def payloads(data: dict) -> list:
     cwd = data.get("cwd") or os.getcwd()
     out = []
     for kind, path, added in files:
-        if kind == "Delete":
-            continue
         tool, key = ("Write", "content") if kind == "Add" else ("Edit", "new_string")
         tool_input = {"file_path": os.path.abspath(os.path.join(cwd, path)), key: added}
         out.append({**data, "tool_name": tool, "tool_input": tool_input})
