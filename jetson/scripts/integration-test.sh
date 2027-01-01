@@ -18,6 +18,8 @@ TEST_DIR="/tmp/jetson-harness-test"
 PASS=0
 FAIL=0
 
+# Called by the EXIT trap below, which shellcheck does not follow.
+# shellcheck disable=SC2317,SC2329
 cleanup() {
   rm -rf "${TEST_DIR}"
 }
@@ -91,7 +93,7 @@ def get_user(user_id):
 PYEOF
 
 HOOK_OUTPUT=$(echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${SQLI_FILE}\"}}" \
-  | "${REPO_ROOT}/harness/hooks/post-tool-use-semgrep.sh" 2>/dev/null || true)
+  | "${REPO_ROOT}/harness/hooks/post-tool-use-semgrep.sh" 2>&1 || true)
 
 if echo "${HOOK_OUTPUT}" | grep -qi "sql"; then
   log_pass "Semgrep hook detected SQL injection in synthetic file"
@@ -113,7 +115,7 @@ def add(a: int, b: int) -> int:
 PYEOF
 
 CLEAN_OUTPUT=$(echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${CLEAN_FILE}\"}}" \
-  | "${REPO_ROOT}/harness/hooks/post-tool-use-semgrep.sh" 2>/dev/null || true)
+  | "${REPO_ROOT}/harness/hooks/post-tool-use-semgrep.sh" 2>&1 || true)
 
 if echo "${CLEAN_OUTPUT}" | grep -qi "finding\|warning\|error"; then
   log_fail "Semgrep hook reported findings on clean file"

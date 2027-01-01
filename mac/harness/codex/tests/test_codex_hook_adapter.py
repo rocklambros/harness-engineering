@@ -85,7 +85,7 @@ def main() -> int:
         seen = [json.loads(line) for line in p.stderr.split("\n\n")]
         check("patch blocks", p.returncode == 2)
         check(
-            "patch is split per file, deletion skipped",
+            "patch is split per file, with deletions and both ends of a move",
             [(s["tool_name"], s["tool_input"]) for s in seen]
             == [
                 (
@@ -95,12 +95,14 @@ def main() -> int:
                         "content": "import os\n*** Add File: not-a-section",
                     },
                 ),
+                ("Edit", {"file_path": "/w/old.py", "new_string": ""}),
                 ("Edit", {"file_path": "/w/moved.py", "new_string": "kept = 2"}),
+                ("Edit", {"file_path": "/w/dead.py", "new_string": ""}),
                 ("Edit", {"file_path": "/abs/x.sh", "new_string": "echo hi"}),
             ],
         )
         only_delete = "*** Begin Patch\n*** Delete File: a\n*** End Patch"
-        check("delete only passes", run(stubs["echo"], patch(only_delete)).returncode == 0)
+        check("deletion is judged", run(stubs["echo"], patch(only_delete)).returncode == 2)
         check("unreadable patch blocks", run(stubs["allow"], patch("junk")).returncode == 2)
         check("crashing hook blocks", run(stubs["crash"], bash("ls")).returncode == 2)
         check("bad payload blocks", run(stubs["allow"], "not json").returncode == 2)
