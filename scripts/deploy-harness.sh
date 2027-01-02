@@ -157,17 +157,31 @@ fi
 echo ""
 echo "=== Orphan hooks in $DST_HOOKS (deployed but not in $PLATFORM source) ==="
 orphans=0
+# The registration checker owns the list of hooks a host may carry on its own.
+# Advising rm on one of those would remove a guard the operator chose to keep.
+live_only="$(python3 -I - "$REPO_ROOT/scripts/check-hook-registrations.py" "$PLATFORM" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("chr", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print("\n".join(sorted(mod.LIVE_ONLY_BY_PLATFORM.get(sys.argv[2], ()))))
+PY
+)"
 shopt -s nullglob
 for dst in "$DST_HOOKS"/*.sh "$DST_HOOKS"/*.py; do
   base="$(basename "$dst")"
-  if [[ ! -f "$SRC_HOOKS/$base" ]]; then
+  if [[ -f "$SRC_HOOKS/$base" ]]; then
+    continue
+  elif grep -Fxq -- "$base" <<< "$live_only"; then
+    echo "  host-only, keep: $base"
+  else
     echo "  ORPHAN: $base"
     orphans=$((orphans + 1))
   fi
 done
 shopt -u nullglob
 if (( orphans == 0 )); then
-  echo "  (none)"
+  echo "  (no orphans)"
 else
   echo ""
   echo "  Orphans are deployed hooks the $PLATFORM source no longer carries."
@@ -279,6 +293,26 @@ if skipped:
     print("  left out of the user hooks block:")
     for s in skipped:
         print(f"    {s}")
+# A documented host-only hook is not a difference to apply: pasting the
+# template block over it would unregister the guard.
+host_only = chr_mod.LIVE_ONLY_BY_PLATFORM.get("$PLATFORM", set())
+kept_host_only = []
+for event, groups in events(dep.get("hooks", {})).items():
+    for group in groups:
+        entries = group.get("hooks", [])
+        kept = [e for e in entries if chr_mod.basename_of(e) not in host_only]
+        if len(kept) != len(entries):
+            kept_host_only += [
+                f"{chr_mod.basename_of(e)} on {event}" for e in entries if e not in kept
+            ]
+            group["hooks"] = kept
+    dep["hooks"][event] = [g for g in groups if g.get("hooks")]
+    if not dep["hooks"][event]:
+        del dep["hooks"][event]
+if kept_host_only:
+    print("  host-only hooks, left out of the diff. Keep them when editing:")
+    for s in kept_host_only:
+        print(f"    {s}")
 sub_hooks = json.dumps(events(sub.get("hooks", {})), indent=2, sort_keys=True)
 dep_hooks = json.dumps(events(dep.get("hooks", {})), indent=2, sort_keys=True)
 if sub_hooks == dep_hooks:
@@ -300,7 +334,7 @@ print("  MCP servers, custom Bash allows) would be lost in a wholesale")
 print("  overwrite. Apply the hooks block change manually:")
 print("    1. Open $DEPLOYED_SETTINGS")
 print("    2. Replace the value of the top-level \"hooks\" key with the")
-print("       block shown above as template:hooks")
+print("       block shown above as template:hooks, plus any host-only hooks")
 print("    3. Re-run this script to confirm 'hooks block: identical'")
 PY
 fi

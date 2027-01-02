@@ -84,7 +84,11 @@ LIVE_ONLY_BY_PLATFORM = {
     },
     # The Jetson: add a name here in the same commit that registers a
     # Jetson-only hook in its live settings, so the exception is a decision.
-    "jetson": set(),
+    "jetson": {
+        # Owner-only-acts guard for a separate research project on this host.
+        # Remove the name when that project ends and the guard is retired.
+        "pre-tool-use-dfm-owner-acts.sh",
+    },
 }
 LIVE_ONLY = LIVE_ONLY_BY_PLATFORM[PLATFORM]
 DESTRUCTIVE = {

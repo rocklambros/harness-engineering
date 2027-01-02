@@ -152,9 +152,11 @@ check_qc_references() {
     '*.md' '*.sh' '*.yaml' '*.json' ':(exclude)research/' \
     2>/dev/null | extract_ids qc || true)"
 
+  # Here-string, not a pipe: grep -q exits at the first match, and under
+  # pipefail the writer's SIGPIPE then reads as "not defined".
   local fail=0
   for id in $referenced_ids; do
-    if ! printf '%s\n' "$defined_ids" | grep -Fxq -- "$id"; then
+    if ! grep -Fxq -- "$id" <<< "$defined_ids"; then
       log_drift "reference to undefined Quality Contract ID: $id"
       fail=1
     fi
@@ -186,7 +188,7 @@ check_threat_references() {
 
   local fail=0
   for id in $referenced_ids; do
-    if ! printf '%s\n' "$defined_ids" | grep -Fxq -- "$id"; then
+    if ! grep -Fxq -- "$id" <<< "$defined_ids"; then
       log_drift "reference to undefined Threat ID: $id"
       fail=1
     fi

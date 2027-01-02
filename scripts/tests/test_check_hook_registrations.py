@@ -56,6 +56,13 @@ FAIL_CLOSED = [
 ]
 ADVISORY = [("PreToolUse", "Bash", "PreToolUse-supply-chain-bash-checks.py")]
 MANAGED_NAMES = {g[2] for g in FAIL_CLOSED + ADVISORY}
+# One name from this platform's LIVE_ONLY_BY_PLATFORM entry, and one that is
+# in no table.
+HOST_ONLY = {
+    "jetson": "pre-tool-use-dfm-owner-acts.sh",
+    "mac": "backup-config.sh",
+}[PLATFORM]
+UNKNOWN = "not-a-documented-hook.sh"
 
 # The drop-in's hook paths must point somewhere that EXISTS, because the
 # checker reports a registered-but-missing script as drift (commit 7b0eb25).
@@ -67,7 +74,7 @@ MANAGED_NAMES = {g[2] for g in FAIL_CLOSED + ADVISORY}
 # seven names keeps every case meaningful on any host, installed or not.
 # Skipping the case when the path is absent would have hidden the Mac result.
 MANAGED_LIB = tempfile.mkdtemp(prefix="harness-managed-lib-")
-for _name in MANAGED_NAMES:
+for _name in MANAGED_NAMES | {HOST_ONLY, UNKNOWN}:
     with open(os.path.join(MANAGED_LIB, _name), "w", encoding="utf-8") as _f:
         _f.write("#!/usr/bin/env python3\n")
 atexit.register(shutil.rmtree, MANAGED_LIB, True)
@@ -93,6 +100,14 @@ def strip(settings, names):
                 )
                 not in names
             ]
+    return out
+
+
+def with_hook(settings, script):
+    """Register one extra live hook that the template does not carry."""
+    out = copy.deepcopy(settings)
+    entry = {"type": "command", "command": f"{MANAGED_LIB}/{script}", "timeout": 10}
+    out["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": [entry]})
     return out
 
 
@@ -180,6 +195,14 @@ CASES = [
         dropin(python="python3"),
         1,
         "absolute interpreter",
+    ),
+    ("documented host-only hook", with_hook(template(), HOST_ONLY), None, 0, "agree"),
+    (
+        "undocumented live hook",
+        with_hook(template(), UNKNOWN),
+        None,
+        1,
+        f"live registers {UNKNOWN}",
     ),
 ]
 
