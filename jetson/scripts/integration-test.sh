@@ -95,7 +95,9 @@ PYEOF
 HOOK_OUTPUT=$(echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${SQLI_FILE}\"}}" \
   | "${REPO_ROOT}/harness/hooks/post-tool-use-semgrep.sh" 2>&1 || true)
 
-if echo "${HOOK_OUTPUT}" | grep -qi "sql"; then
+# Here-strings, not pipes: under pipefail an early grep -q exit can SIGPIPE the
+# writer, which fails this case and hides a finding in T.5.
+if grep -qi "sql" <<< "${HOOK_OUTPUT}"; then
   log_pass "Semgrep hook detected SQL injection in synthetic file"
 else
   log_fail "Semgrep hook did not detect SQL injection"
@@ -117,7 +119,7 @@ PYEOF
 CLEAN_OUTPUT=$(echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"${CLEAN_FILE}\"}}" \
   | "${REPO_ROOT}/harness/hooks/post-tool-use-semgrep.sh" 2>&1 || true)
 
-if echo "${CLEAN_OUTPUT}" | grep -qi "finding\|warning\|error"; then
+if grep -qi "finding\|warning\|error" <<< "${CLEAN_OUTPUT}"; then
   log_fail "Semgrep hook reported findings on clean file"
 else
   log_pass "Semgrep hook clean on safe file"
